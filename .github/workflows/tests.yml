@@ -1,4 +1,4 @@
-name: Plan reader tests
+name: InfraGuard AI tests and policy
 
 on:
   push:
@@ -24,4 +24,44 @@ jobs:
           python-version: "3.12"
 
       - name: Run tests
-        run: python3 -m unittest discover -s tests -v
+        env:
+          INFRAGUARD_AI_ENABLED: "false"
+        run: |
+          python3 -m pip install -r requirements-dev.txt
+          python3 -m unittest discover -s tests -v
+
+      - name: Generate deterministic reports and enforce threshold
+        run: |
+          mkdir -p build
+          python3 -m src.risk_engine fixtures/plan.json --format json --fail-on high > build/report.json
+          python3 -m src.risk_engine fixtures/risky-plan.json --format markdown > build/demo.md
+          cat build/demo.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify and evaluate pinned Conftest policy
+        run: |
+          bash scripts/install-conftest.sh
+          .tools/conftest verify --policy policy
+          .tools/conftest test build/report.json --policy policy
+
+      - name: Set up Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+
+      - name: Test and build dashboard
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+
+      - name: Trivy configuration and secret scan
+        uses: aquasecurity/trivy-action@38b337fff0a2f984d5be173c99e3f633438167ec # pinned; Trivy v0.76.2
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          skip-dirs: .git,.venv,.tools,.aws,.agents,.codex,.infraguard,build,frontend/node_modules,frontend/dist

@@ -1,0 +1,10 @@
+# Lightweight deterministic API. Optional FAISS worker remains a separate package.
+FROM public.ecr.aws/lambda/python:3.12
+COPY requirements-api.txt ${LAMBDA_TASK_ROOT}/requirements-api.txt
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements-api.txt --target ${LAMBDA_TASK_ROOT}
+COPY src/ ${LAMBDA_TASK_ROOT}/src/
+COPY knowledge/curated.json ${LAMBDA_TASK_ROOT}/knowledge/curated.json
+ENV INFRAGUARD_AI_ENABLED=false
+ENV INFRAGUARD_ENV=hosted
+USER 10001:10001
+CMD ["src.api.lambda_handler.handler"]

@@ -1,3 +1,11 @@
 __pycache__/
 .venv/
 .env
+.env.*
+!.env.example
+.tools/
+.infraguard/
+build/
+node_modules/
+dist/
+coverage/

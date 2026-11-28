@@ -1,0 +1,10 @@
+{
+  "resource_changes": [
+    {
+      "address": "aws_s3_bucket.demo",
+      "change": {
+        "actions": ["update"]
+      }
+    }
+  ]
+}
