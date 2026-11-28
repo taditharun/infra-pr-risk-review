@@ -1,0 +1,22 @@
+{
+  "resource_changes": [
+    {
+      "address": "aws_db_instance.example",
+      "type": "aws_db_instance",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "password": "SYNTHETIC_BEFORE_VALUE",
+          "storage_encrypted": true
+        },
+        "after": {
+          "password": "SYNTHETIC_AFTER_VALUE",
+          "storage_encrypted": null
+        },
+        "after_unknown": {"storage_encrypted": true},
+        "before_sensitive": {"password": true},
+        "after_sensitive": {"password": true}
+      }
+    }
+  ]
+}

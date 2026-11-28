@@ -1,0 +1,4 @@
+-r requirements-ai.txt
+-r requirements-api.txt
+httpx2==2.16.2
+jsonschema==4.26.0

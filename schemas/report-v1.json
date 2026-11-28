@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InfraGuard AI deterministic report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "summary", "resources", "findings", "decision", "limitations"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["resource_count", "finding_count", "actions", "severity_counts"],
+      "properties": {
+        "resource_count": {"type": "integer", "minimum": 0},
+        "finding_count": {"type": "integer", "minimum": 0},
+        "actions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+        "severity_counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["low", "medium", "high", "critical"],
+          "properties": {
+            "low": {"type": "integer", "minimum": 0},
+            "medium": {"type": "integer", "minimum": 0},
+            "high": {"type": "integer", "minimum": 0},
+            "critical": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "resources": {"type": "array", "items": {"$ref": "#/$defs/resource"}},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "decision": {
+      "type": "object", "additionalProperties": false,
+      "required": ["threshold", "failed", "source"],
+      "properties": {"threshold": {"enum": ["none", "low", "medium", "high", "critical"]},
+                     "failed": {"type": "boolean"}, "source": {"const": "deterministic"}}
+    },
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "resource": {
+      "type": "object", "additionalProperties": false,
+      "required": ["address", "resource_type", "actions", "change_type"],
+      "properties": {"address": {"type": "string"}, "resource_type": {"type": ["string", "null"]},
+                     "actions": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                     "change_type": {"type": "string"}}
+    },
+    "finding": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rule_id", "address", "resource_type", "actions", "severity", "explanation", "reviewer_action"],
+      "properties": {"rule_id": {"type": "string"}, "address": {"type": "string"},
+                     "resource_type": {"type": ["string", "null"]},
+                     "actions": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                     "severity": {"enum": ["low", "medium", "high", "critical"]},
+                     "explanation": {"type": "string"}, "reviewer_action": {"type": "string"}}
+    }
+  }
+}

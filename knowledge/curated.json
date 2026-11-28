@@ -1,0 +1,65 @@
+{
+  "version": "2026-11-28.1",
+  "documents": [
+    {
+      "id": "terraform-actions",
+      "title": "Terraform JSON change representation",
+      "url": "https://developer.hashicorp.com/terraform/internals/json-format#change-representation",
+      "claims": [
+        {"id": "tf-explain", "kind": "explanations", "rules": ["IG001", "IG002", "IG003"], "text": "Terraform action lists containing delete include removal of an existing object, including replacement operations."},
+        {"id": "tf-impact", "kind": "impacts", "rules": ["IG001", "IG002", "IG003"], "text": "Deletion removes an existing object; replacement also creates a new object in the planned sequence."},
+        {"id": "tf-review", "kind": "remediations", "rules": ["IG001", "IG002", "IG003"], "text": "Review the resource address and ordered Terraform actions before approving the proposed removal or replacement."}
+      ]
+    },
+    {
+      "id": "rds-deletion",
+      "title": "Amazon RDS database deletion and recovery",
+      "url": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DeleteInstance.html",
+      "claims": [
+        {"id": "rds-explain", "kind": "explanations", "rules": ["IG006", "IG007"], "text": "Deletion protection and recovery settings affect whether a database can be removed and recovered."},
+        {"id": "rds-impact", "kind": "impacts", "rules": ["IG006", "IG007"], "text": "Removing a database can remove its data; retained backups determine the available recovery options."},
+        {"id": "rds-review", "kind": "remediations", "rules": ["IG006", "IG007"], "text": "Review deletion protection and arrange an appropriate recovery point before an intentional database deletion."}
+      ]
+    },
+    {
+      "id": "encryption",
+      "title": "AWS storage encryption",
+      "url": "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html",
+      "claims": [
+        {"id": "encrypt-explain", "kind": "explanations", "rules": ["IG004"], "text": "Storage encryption protects data at rest; service-specific configuration and key behavior must be reviewed."},
+        {"id": "encrypt-impact", "kind": "impacts", "rules": ["IG004"], "text": "A planned unencrypted storage configuration can reduce protection for data stored on the affected resource."},
+        {"id": "encrypt-review", "kind": "remediations", "rules": ["IG004"], "text": "Confirm the service encryption requirements and supported encryption settings before creating the affected storage."}
+      ]
+    },
+    {
+      "id": "network",
+      "title": "Amazon VPC security group rules",
+      "url": "https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html",
+      "claims": [
+        {"id": "net-explain", "kind": "explanations", "rules": ["IG005", "IG008", "IG009"], "text": "Security group rules allow traffic according to source, protocol, and port settings; public settings require review."},
+        {"id": "net-impact", "kind": "impacts", "rules": ["IG005", "IG008", "IG009"], "text": "Broad inbound permissions can permit traffic from unintended sources; routing and other controls still affect reachability."},
+        {"id": "net-review", "kind": "remediations", "rules": ["IG005", "IG008", "IG009"], "text": "Review the intended source ranges, protocols, and ports, and restrict inbound permissions to the required access."}
+      ]
+    },
+    {
+      "id": "iam",
+      "title": "AWS IAM least privilege guidance",
+      "url": "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html",
+      "claims": [
+        {"id": "iam-explain", "kind": "explanations", "rules": ["IG010"], "text": "IAM least privilege grants only the permissions required for a task; broad wildcard grants require review."},
+        {"id": "iam-impact", "kind": "impacts", "rules": ["IG010"], "text": "Excess permissions can expand the actions available to a principal, subject to conditions and other permission controls."},
+        {"id": "iam-review", "kind": "remediations", "rules": ["IG010"], "text": "Narrow actions and resources to required access and review conditions, permission boundaries, and organization guardrails."}
+      ]
+    },
+    {
+      "id": "s3-public",
+      "title": "Amazon S3 Block Public Access",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html",
+      "claims": [
+        {"id": "s3-explain", "kind": "explanations", "rules": ["IG011"], "text": "S3 Block Public Access settings can override public permissions granted through ACLs or policies."},
+        {"id": "s3-impact", "kind": "impacts", "rules": ["IG011"], "text": "A public ACL is a review signal; effective public access also depends on the applicable block settings and policies."},
+        {"id": "s3-review", "kind": "remediations", "rules": ["IG011"], "text": "Review bucket and account Block Public Access settings alongside the proposed public permissions."}
+      ]
+    }
+  ]
+}
