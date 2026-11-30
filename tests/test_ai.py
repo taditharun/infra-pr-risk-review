@@ -15,7 +15,9 @@ import numpy as np
 from src.ai.config import ConfigurationError, Settings
 from src.ai.knowledge import KnowledgeBase, KnowledgeError, VectorIndex, chunk_document
 from src.ai.provider import GeminiProvider, ProviderError
-from src.ai.service import ExplanationService, KNOWLEDGE_PATH, create_service, safe_rule_ids
+from src.ai.service import (
+    ExplanationService, KNOWLEDGE_PATH, SecretUnavailable, _load_api_key, create_service, safe_rule_ids,
+)
 from src.ai.state import LocalState
 from src.reporting import report_dict
 from src.risk_engine import analyze_plan
@@ -102,12 +104,39 @@ class TestAi(unittest.TestCase):
     def test_generated_explanation_uses_only_retrieved_verified_statements(self):
         result = self.service.explain(["IG010"])
         self.assertEqual(result["status"], "generated")
+        self.assertEqual(result["source"], "retrieved_material")
+        self.assertFalse(result["evidence_trace"]["evidence_missing"])
+        self.assertEqual(result["evidence_trace"]["model_inference"], "selected_vetted_statement_ids_only")
+        self.assertTrue(result["evidence_trace"]["retrieved_material"])
         for kind in ("explanations", "impacts", "remediations"):
             item = result["items"][0][kind][0]
             self.assertEqual(item["citation"]["url"], "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html")
             self.assertIn(item["text"], self.kb.chunk_by_id[item["citation"]["chunk_id"]].text)
         self.provider.embed.assert_called_once()
         self.provider.generate.assert_called_once()
+
+    def test_hosted_api_key_uses_decrypted_ssm_parameter_without_logging_value(self):
+        with patch.dict("os.environ", {"INFRAGUARD_ENV": "hosted",
+                                      "GEMINI_PARAMETER_NAME": "/infraguard/demo/gemini-api-key"}, clear=True), \
+                patch("boto3.client") as client_factory:
+            client_factory.return_value.get_parameter.return_value = {
+                "Parameter": {"Value": "SYNTHETIC_API_KEY"}}
+            self.assertEqual(_load_api_key(), "SYNTHETIC_API_KEY")
+        client_factory.assert_called_once()
+        client_factory.return_value.get_parameter.assert_called_once_with(
+            Name="/infraguard/demo/gemini-api-key", WithDecryption=True)
+
+    def test_ssm_access_denied_fails_closed_without_exposing_provider_error(self):
+        from botocore.exceptions import ClientError
+        denied = ClientError({"Error": {"Code": "AccessDeniedException",
+                                        "Message": "SYNTHETIC_PRIVATE_VALUE"}}, "GetParameter")
+        with patch.dict("os.environ", {"INFRAGUARD_ENV": "hosted",
+                                      "GEMINI_PARAMETER_NAME": "/infraguard/demo/gemini-api-key"}, clear=True), \
+                patch("boto3.client") as client_factory:
+            client_factory.return_value.get_parameter.side_effect = denied
+            with self.assertRaises(SecretUnavailable) as raised:
+                _load_api_key()
+        self.assertNotIn("SYNTHETIC_PRIVATE_VALUE", str(raised.exception))
 
     def test_cache_hit_bypasses_embeddings_and_generation_and_is_tenant_scoped(self):
         self.assertEqual(self.service.explain(["IG010"], "tenant-a")["status"], "generated")

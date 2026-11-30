@@ -1,44 +1,67 @@
 # Cost, quota, cache, and privacy controls
 
-## Status and envelope
+## Status and estimate
 
-Local transactional admission, DynamoDB atomic admission/cache, input allowlisting,
-timeouts, and bounded retries are implemented. Hosted AI stays locked until real
-distributed enforcement is verified. Cloud budgets, alarms, and incident automation
-remain requirements for upcoming milestones. See [API controls](api-dashboard.md).
-No paid model calls have been made. Local reservation limits are not billing caps.
+The Terraform release now defines a pay-per-request DynamoDB quota/cache table,
+seven-day CloudWatch retention, exact-origin CORS, and a **$5 project budget** with
+email notifications at $2, $4, and $5. These resources have not been applied.
+Hosted AI remains disabled until real shared-table quota tests pass. No AWS or
+Gemini charges have been observed.
 
-Target normal use: **$1–$5 USD/month**, before promotional credits, for a small
-personal demonstration. Maximum planned allocation: **$20/month combined across
-AWS and Gemini**. There is no absolute infrastructure billing cap in this code.
-AWS Budgets notifications can arrive after additional charges accrue; see
-[AWS Budgets documentation](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html).
+Estimate assumptions: 100 visits/day (3,000/month), about 12,000–24,000 API
+requests, 1–3 GB monthly delivery, 1 GB Lambda memory for 0.5–1 second per
+request, and one to five retained Lambda images near the locally
+built 216 MB image size. The estimate uses on-demand list pricing, **without free
+tier, credits, or tax assumptions**:
 
-Planning assumptions: at most 100 analyses/month, plans no larger than 1 MiB at the
-API boundary, less than 1 GB/month delivery, less than 100 MiB retained
-objects, infrequent incident transitions, and a small curated retrieval corpus.
-These limits are not yet enforced by the local CLI. No free-tier eligibility,
-credit renewal, public traffic volume, or tax exemption is assumed.
+| Terraform resource(s) | Pricing driver | Estimated monthly cost |
+| --- | --- | ---: |
+| `aws_ecr_repository.lambda`, `aws_ecr_lifecycle_policy.lambda` | Repository/policy have no base fee; image storage only. Five retained images near 216 MB each. | $0–$0.12 |
+| `aws_iam_role.lambda`, `aws_iam_role_policy.lambda_logs`, `aws_iam_role_policy.ai_quota`, optional `aws_iam_role_policy.ai_parameter` | IAM roles/policies have no separate fee. | $0 |
+| `aws_dynamodb_table.ai_quota` | Pay-per-request usage; small bounded quota/cache reads and writes, no provisioned capacity. | <$0.01 |
+| `aws_cloudwatch_log_group.lambda`, `aws_cloudwatch_log_group.api_gateway` | Less than 50 MB ingestion/storage with seven-day retention. | $0.01–$0.05 |
+| `aws_lambda_function.api` | 12k–24k requests and 6k–24k GB-seconds at 1 GB/0.5–1 sec; no provisioned concurrency. | $0.10–$0.40 |
+| `aws_apigatewayv2_api.http`, `aws_apigatewayv2_integration.lambda`, `aws_apigatewayv2_route.api_proxy`, `aws_apigatewayv2_stage.default` | About 12k–24k HTTP API requests; no base fee. | $0.02–$0.05 |
+| `aws_lambda_permission.api_gateway` | Permission has no separate fee. | $0 |
+| `aws_s3_bucket.frontend`, ownership controls, public-access block, versioning, encryption configuration, bucket policy | Small static objects and requests. Versioning has no base fee, but retained old versions consume storage. | <$0.01 assumed |
+| `aws_cloudfront_origin_access_control.frontend`, `aws_cloudfront_distribution.frontend` | Pay-as-you-go transfer (1–3 GB) and about 20k–40k HTTPS requests; no flat-rate plan. | $0.15–$0.45 |
+| `aws_budgets_budget.monthly` | Notification-only budget; no budget actions configured. | $0 |
+| **AWS total** | **Estimated, not an observed bill.** | **about $0.30–$1.10** |
 
-| Category | Normal planning allocation | Design choice |
-| --- | --- | --- |
-| Lambda + HTTP API | $0.75 | Scale-to-zero execution; no provisioned concurrency or VPC/NAT. |
-| S3 + CloudFront delivery | $0.75 | Small private static site/index; lifecycle rules; no raw-plan archive by default. |
-| DynamoDB | $0.50 | On-demand, small quota/cache/history records; short retention. |
-| Logs, alarms, SNS/EventBridge, key access | $1.50 | Seven-day logs, two initial standard alarms, bounded metrics, no polling loops. |
-| Gemini explanations + embeddings | $1.00 | Optional, capped, cached, short requests; no paid grounding/tools. |
-| Headroom | $0.50 | Region-dependent requests, transfer, and estimation error. |
-| Total normal allocation | $5.00 | An allocation, not a calculated or guaranteed bill. |
+If an SSM parameter is externally created, Standard SecureString has no monthly
+storage fee; allow less than $0.01 for low request volume. Secrets Manager would add about $0.40 per secret/month, so SSM with the AWS-managed
+key is the selected lower-cost option. The secret value is external to Terraform
+state. The current default AI reservation is $1/month and can be configured up to
+$2/month;
+even reserving $2 for Gemini separately keeps the assumed total below about
+$3.12/month. This is below the user's $10 target after credits expire, at the
+stated traffic level.
 
-Verify a region-specific estimate with [AWS Pricing Calculator](https://calculator.aws/)
-before deployment. Relevant primary sources include
-[Lambda pricing](https://aws.amazon.com/lambda/pricing/),
-[CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/),
-[Parameter Store pricing](https://aws.amazon.com/systems-manager/pricing/), and
-[Gemini pricing and tier data use](https://ai.google.dev/gemini-api/docs/pricing).
-Do not use expensive or preview model defaults without a fresh estimate. Gemini
-charges are separate from AWS and must fit the combined budget; AWS credits do
-not fund the Google API bill.
+The estimate assumes a small number of frontend releases. S3 versioning is enabled
+without an automatic noncurrent-version expiration rule, so old frontend versions
+can accumulate; review storage before releases and add lifecycle cleanup only after
+choosing a rollback retention period. The old $15–$20 figures were budget
+allocations, not usage forecasts: the old $20 envelope combined an $18 AWS
+allocation with $2 AI; the old $15 Terraform
+budget was an alert limit. No current service needs removal to meet the new
+under-$10 estimate. Keep CloudFront pay-as-you-go; do not select its separate
+$15/month flat-rate plan or add NAT, always-on compute, or a managed vector store.
+
+This is **not a hard spending cap**. Public traffic can exceed the assumed level,
+and AWS Budget alerts can arrive after charges accrue. API throttling, Lambda
+concurrency, AI quotas, and budget notifications reduce risk but cannot guarantee
+a maximum bill. The user accepted this best-effort approach. Verify a regional
+quote with [AWS Pricing Calculator](https://calculator.aws/) before any paid
+deployment. Pricing sources: [Lambda](https://aws.amazon.com/lambda/pricing/),
+[API Gateway](https://aws.amazon.com/api-gateway/pricing/),
+[CloudWatch](https://aws.amazon.com/cloudwatch/pricing/),
+[S3](https://aws.amazon.com/s3/pricing/),
+[CloudFront](https://aws.amazon.com/cloudfront/pricing/),
+[ECR](https://aws.amazon.com/ecr/pricing/),
+[DynamoDB](https://aws.amazon.com/dynamodb/pricing/),
+[SSM Parameter Store](https://aws.amazon.com/systems-manager/pricing/),
+[Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/), and
+[AWS Budgets](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/).
 
 ## Implemented local AI defaults
 
@@ -78,28 +101,27 @@ bypasses the provider and does not reserve model spend. Isolate tenants even if
 two users submit equivalent findings. In-memory caching helps warm Lambda requests
 but is not the distributed quota authority.
 
-## Planned AWS monitoring and abuse bounds
+## AWS monitoring and abuse bounds
 
-- Create an $18 AWS budget and a separate $2 maximum AI allocation to preserve the
-  $20 combined planning envelope. Alert on gross pre-credit cost, not a deceptively
-  zero net bill covered by credits; verify budget cost types during implementation.
-- Notify at $5, $10, $15, and forecasted $18 AWS spend. Use SNS and operator review;
-  budget alerts are delayed and cannot guarantee the combined maximum bill.
-- Require authentication, an input-size bound, and per-user request quotas for the
-  hosted API. Start with Lambda reserved concurrency 1 and API Gateway throttling.
-  [Gateway throttles are best-effort targets](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html),
-  not an exact spend ceiling; misuse still requires monitoring.
-- Use two initial alarms for Lambda errors and throttling. Track latency and quota
-  rejections with bounded logs; add paid custom metrics only after reviewing cost.
-- Retain logs seven days, cache 24 hours, and redacted incident history seven days.
-  Expiry is enforced in application reads; TTL/lifecycle provides eventual cleanup.
-- Store the Gemini key as a standard SSM SecureString and narrowly scope decryption
-  access. Include applicable KMS requests in estimates; do not add a customer-managed
-  KMS key's fixed cost without a reviewed need.
-- Use EventBridge for the credit-expiry reminder, not periodic AI calls. On quota,
-  budget, timeout, or provider failure, use static explanations/incident templates.
+- Terraform defines a $5 InfraGuard budget with $2/$4/$5 email alerts. The requested
+  account-level $20 and $30 budgets are not in this project stack and have not been
+  verified. Email notifications are not a spending stop.
+- Use Lambda reserved concurrency 5 and API Gateway throttling; both are
+  best-effort cost controls, not exact spend ceilings.
+- The HTTP API accepts at most 1 MiB JSON and limits each process to 30 non-health
+  requests per minute. Hosted Gemini defaults to 5 provider attempts/day,
+  50/month, 100,000 tokens/month, 8,192 input tokens, 512 output tokens, and a
+  $1 monthly reservation. Embeddings and retries also consume quota.
+- Retain Lambda/API logs seven days. Logs contain counts and event names only, not
+  plan contents, prompts, addresses, or keys. No CloudWatch alarms are configured.
+- Store a hosted Gemini key as an SSM Standard SecureString using the AWS-managed
+  SSM key. Terraform accepts only the parameter name and grants `ssm:GetParameter`
+  on its exact ARN; it never stores the secret value. The runtime kill switch
+  defaults off, and hosted AI stays off until real DynamoDB concurrency checks pass.
+- DynamoDB TTL is cleanup only; UTC counters and application timestamps enforce
+  quota expiry. Cache entries contain validated public evidence selections only.
 - No managed vector database, NAT gateway, always-on VM, provisioned concurrency,
-  paid tracing backend, continuous log-stream AI processing, or paid model grounding.
+  paid tracing backend, or continuous log-stream AI processing is included.
 
 ## Credit-expiry plan
 

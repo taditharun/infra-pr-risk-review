@@ -16,14 +16,14 @@ and tested locally. Real distributed admission and cloud resources remain
 unverified/undeployed. See [API/dashboard](api-dashboard.md). The
 [roadmap](roadmap.md) and [AI implementation](ai-integration.md) describe the boundary.
 
-## Target request path — planned
+## AWS release request path — Terraform prepared, not deployed
 
 ```mermaid
 flowchart TD
-    PR["Pull request / authorized Terraform plan"] --> CI["GitHub Actions: tests, Terraform validate, Trivy, Conftest"]
-    CI --> Core["Existing Python parser and deterministic engine"]
-    Browser["React interface"] --> CDN["CloudFront + private S3 static assets"]
-    Browser --> Gateway["API Gateway HTTP API + authentication + throttling"]
+    Plan["Synthetic or user-submitted Terraform plan"] --> Core["Existing Python parser and deterministic engine"]
+    CI["GitHub Actions: tests and policy checks"]
+    Browser["React interface"] --> CDN["CloudFront + private S3 + OAC"]
+    Browser --> Gateway["CloudFront /api/* -> API Gateway HTTP API + throttling"]
     Gateway --> API["FastAPI on Lambda via ASGI adapter"]
     API --> Core
     Core --> Report["Versioned findings + Markdown / JSON report"]
@@ -31,28 +31,40 @@ flowchart TD
     Report --> Filter["Allowlisted explanation facts; remove sensitive data"]
     Filter --> Cache["Tenant-scoped sanitized response cache"]
     Cache --> Quota["DynamoDB atomic quota + maximum cost reservation"]
-    Quota --> Worker["Optional AI Lambda"]
-    SSM["SSM SecureString: Gemini key"] --> Worker
-    Index["Versioned FAISS artifact in private S3"] --> Worker
-    Worker --> Gemini["Gemini explanations / embeddings"]
-    Worker --> Advisory["Bounded, untrusted advisory text"]
+    Quota --> Worker["Optional API enrichment — disabled"]
+    SSM["SSM SecureString: Gemini key — not provisioned"] --> Worker
+    Index["Versioned FAISS artifact — not provisioned"] --> Worker
+    Worker --> Gemini["Gemini — disabled"]
+    Worker --> Advisory["Validated evidence advisory or labeled fallback"]
     Advisory --> Human
     Cache -. "hit: bypass provider" .-> Advisory
     Quota -. "denied / unavailable: deterministic result" .-> Human
 ```
 
-The API invokes the same engine used by the CLI. AI can explain findings but
+The deployed API invokes the same engine used by the CLI. The release serves
+the Vite build from a private S3 bucket through CloudFront Origin Access Control;
+the CloudFront `/api/*` behavior forwards the unchanged path to the API Gateway
+HTTP API, whose `ANY /api/{proxy+}` route invokes the existing FastAPI Lambda
+container. API responses use the disabled CloudFront cache policy and FastAPI's
+`Cache-Control: no-store` header. The Lambda role has scoped CloudWatch Logs and
+DynamoDB quota/cache access, plus optional access to one SSM parameter.
+
+Hosted AI is disabled in the Terraform defaults. Its code path is verification-gated and
+the release Terraform does not provision an AI-specific Lambda or vector index.
+When enabled in a separately approved deployment, AI can explain findings but
 cannot remove findings, change deterministic severities, approve changes, execute
 commands, or apply Terraform. Conftest policy results supplement the baseline;
 organization policy cannot silently suppress baseline deletion warnings.
 Return the deterministic result before optional enrichment; the UI can request
 advisory text separately. Filtered provider responses populate the bounded cache.
 
-Anonymous demo AI accepts only server-owned synthetic scenario IDs. Public custom-plan
-workflows need reviewed authentication. API Gateway throttling and Lambda reserved
+The explanation endpoint accepts only server-owned synthetic scenario IDs. The
+dashboard's saved SSH advisory is offline content, not live model output. Public
+custom-plan workflows need reviewed authentication. API Gateway throttling and Lambda reserved
 concurrency are required; the per-process limiter is not a cloud billing cap. Browser users receive
 no AWS credentials or Gemini key. A local-only demo comes before public hosting.
-The issuer, AWS region, and Gemini model IDs remain deployment decisions.
+The deployment region is `ap-south-1`; the account access and release are not yet
+verified. Gemini model defaults are configurable and must be rechecked before live use.
 
 The analysis Lambda stays small. The optional AI/RAG worker has its own memory,
 timeout, dependency package, and concurrency limits; a FAISS packaging failure or

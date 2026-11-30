@@ -30,5 +30,7 @@ for identifier, actions in (("database-replacement", ["delete", "create"]),
     assert report["resources"][0]["actions"] == actions
     assert "IG002" in [finding["rule_id"] for finding in report["findings"]]
 advisory = invoke("/api/explanations", {"scenario_id": "public-ssh"})["advisory"]
-assert advisory["status"] == "fallback" and advisory["reason"] == "disabled"
-print("PASS: non-root runtime, HTTP API v2 health, both replacement orders, disabled-AI fallback")
+assert advisory["status"] == "saved" and advisory["source"] == "saved_sample"
+assert advisory["evidence_trace"]["model_inference"] == "none"
+assert advisory["evidence_trace"]["evidence_missing"] is True
+print("PASS: non-root runtime, HTTP API v2 health, both replacement orders, saved offline guidance")

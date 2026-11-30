@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..ai.config import Settings
 from ..ai.dynamo import DynamoState
-from ..ai.service import ExplanationService, create_service, fallback
+from ..ai.service import ExplanationService, create_service, fallback, saved_sample
 from ..read_plan import PlanError, _unique_object, _reject_nonfinite_number
 from ..reporting import report_dict, render_markdown
 from ..risk_engine import analyze_plan
@@ -48,8 +48,10 @@ class ApiSettings:
     @classmethod
     def from_env(cls):
         origins = os.getenv("INFRAGUARD_CORS_ORIGINS")
-        return cls(origins=tuple(value.strip() for value in origins.split(",") if value.strip())
-                   if origins is not None else cls.origins)
+        if origins is None:
+            return cls()
+        values = tuple(value.strip() for value in origins.split(",") if value.strip())
+        return cls(origins=values)
 
 
 class AnalyzeInput(BaseModel):
@@ -80,10 +82,6 @@ class Boundary:
                                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                         **(extra or {})})(scope, receive, send)
 
-        if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
-            origin = headers.get(b"origin", b"").decode("latin1")
-            if origin and origin not in self.settings.origins:
-                return await reject(403, "Origin is not allowed.")
         if scope["path"].startswith("/api/") and scope["path"] != "/api/health" and scope["method"] != "OPTIONS":
             now = monotonic()
             with self.lock:
@@ -257,6 +255,8 @@ def create_app(*, settings=None, explanations=None):
             advisory = await run_in_threadpool(ai().explain, rules, tenant="anonymous-scenarios")
         except Exception:
             advisory = fallback(rules, "enrichment_unavailable")
+        if value.scenario_id == "public-ssh" and advisory["status"] == "fallback":
+            advisory = saved_sample(advisory["reason"])
         return {"scenario_id": value.scenario_id, "advisory": advisory, "ai": availability()}
 
     app.add_middleware(Boundary, settings=settings)
