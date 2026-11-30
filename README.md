@@ -1,20 +1,32 @@
-# InfraGuard AI — Infrastructure Risk Intelligence & Observability Platform
+# InfraGuard AI — Terraform Plan Risk Review
 
-Review infrastructure changes before deployment, with deterministic findings first
-and optional, evidence-backed AI explanations. InfraGuard AI extends the existing Infra PR
-Risk Review project; the original action-summary CLI remains available.
+Terraform changes can delete data, expose services, or grant broad permissions.
+InfraGuard reviews a Terraform plan before a person applies it, showing resource
+actions and supported risks without applying infrastructure changes.
 
-**Implemented:** validated Terraform plan parsing, action summaries, eleven
-deterministic risk rules, JSON/Markdown reports, CI thresholds, Conftest policy,
-reviewer recommendations, and counts-only structured logs. These features work
-offline without API keys. FastAPI now exposes bounded REST endpoints; React provides
-synthetic scenarios, transient uploads, findings, guidance, report downloads, and
-dark/light modes. DynamoDB atomic quotas/cache and Gemini/FAISS integration are
-tested offline. No live model or embedding calls have been made.
+**Demo:** run the local risk-review CLI on a synthetic plan. It reports 3 resources
+and 8 findings, including a database replacement, public admin ingress, and a
+wildcard IAM policy:
 
-**Remaining platform:** real distributed-table verification, CloudWatch incident
-ingestion, and AWS serverless deployment. Hosted AI is locked by default. No cloud
-resources are deployed and no live metrics are displayed.
+```bash
+.venv/bin/python -m src.risk_engine fixtures/risky-plan.json
+```
+
+## Verification status
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Plan parsing, deterministic rules, and reports | Verified locally | 132 Python tests and the synthetic CLI run |
+| API and Lambda handler | Verified locally | Python tests and local Lambda runtime smoke test |
+| React dashboard | Verified locally | 27 frontend tests and production build |
+| Saved fallback and evidence trace | Verified locally — offline only | Bundled sample says no retrieval or Gemini inference occurred |
+| Gemini and RAG | Verified locally — mocked only | No live Gemini or embedding calls |
+| ECR and AWS release | Not yet verified | ECR access denied; Terraform state is empty; nothing applied |
+| GitHub PR trigger and incident summaries | Not implemented | Current demo reviews submitted plans and synthetic examples only |
+| Live metrics and public URL | Not yet verified | API reports observability as not connected; no deployment verified |
+
+No AWS deployment has been verified. GitHub Actions is configured for tests and
+policy checks; a hosted workflow run was not verified in this assessment.
 
 [View the automated tests](https://github.com/taditharun/infra-pr-risk-review/actions/workflows/tests.yml)
 
@@ -35,12 +47,58 @@ flowchart LR
 See the [target architecture](docs/architecture.md), [implementation roadmap](docs/roadmap.md),
 [cost and AI controls](docs/cost-controls.md), and [rule catalog](docs/risk-rules.md).
 
-The normal monthly cost target is **$1–$5**, with a **$20 maximum planned budget**
-across AWS and Gemini for a small personal demo. This is a design target, not a
-guaranteed bill or an implemented spending cap. Cloud deployment requires explicit
-approval. The stated AWS credit expiry is **May 19, 2027**.
+### AWS release design — not deployed
+
+Terraform in [`infra/`](infra/) is configured to serve the production Vite build from
+a private, versioned S3 bucket through CloudFront Origin Access Control. An ordered
+CloudFront `/api/*` behavior routes to an API Gateway HTTP API, preserves the
+`/api/` prefix, and uses the AWS-managed disabled-cache policy. API Gateway invokes
+the FastAPI Lambda container by an immutable ECR image digest. The release stack
+includes an on-demand DynamoDB quota/cache table and table-scoped Lambda permissions.
+Hosted AI stays disabled until real shared-quota tests pass. If configured later,
+the Lambda role can read only the named SSM SecureString parameter; the secret value
+is never managed in Terraform.
+
+The exact approval-gated sequence, rollback procedure, public route limits, cost
+estimate, and AWS-only pending checks are in the [deployment runbook](docs/deployment-runbook.md).
+The local contract check verifies API route declarations against frontend calls and
+Terraform routing without importing FastAPI. Run it directly:
+
+```bash
+.venv/bin/python scripts/check_deployment_contract.py
+```
+
+At 100 visits/day, the estimated AWS usage is about **$0.30–$1.10/month**, plus
+small SSM use and up to $1/month of reserved Gemini use. This stays below
+$10 under the stated assumptions and does not rely on credits or free tier. The
+Terraform project budget is $5 with $2/$4/$5 email alerts. Neither these alerts nor
+the public API controls guarantee a hard spending cap; traffic can exceed the
+estimate. See the [cost assumptions](docs/cost-controls.md). Any AWS deployment
+still requires explicit approval.
+
+The ECR bootstrap identity should receive only the required ECR actions on
+`arn:aws:ecr:ap-south-1:<account-id>:repository/infraguard-demo-lambda`:
+`ecr:CreateRepository`, `ecr:DescribeRepositories`, `ecr:PutLifecyclePolicy`,
+`ecr:GetLifecyclePolicy`, `ecr:ListTagsForResource`, and `ecr:TagResource`.
+The last permission is needed for the planned repository tags. Do not grant
+`AdministratorAccess` or broad ECR access. These permissions and the repository
+have not been verified in AWS.
 
 ## Quick start
+
+### Local CLI demos
+
+From the repository root, run either the original action summary:
+
+```bash
+.venv/bin/python src/read_plan.py fixtures/plan.json
+```
+
+Or the deterministic risk review:
+
+```bash
+.venv/bin/python -m src.risk_engine fixtures/risky-plan.json
+```
 
 ### Local dashboard and API
 
@@ -61,10 +119,12 @@ npm run dev
 ```
 
 Open **http://127.0.0.1:5173** and click **Run sample review**. The default
-**Create before destroy** sample includes a planned deletion. Open a finding to see
+**Internet-facing SSH** sample is synthetic and shows public ingress findings. Open a finding to see
 its evidence, rule ID, and suggested next step, then use **JSON** or **Markdown**
 beside the results heading. Expand **Choose another sample** to try the other
-scenarios; **Upload a plan** retains the custom-plan workflow.
+scenarios; **Upload a plan** retains the custom-plan workflow. The SSH scenario has a bundled,
+saved offline advisory; the UI labels it saved and states that no evidence retrieval
+or Gemini call occurred. GitHub PR triggers and incident summaries are not shipped.
 Findings appear in severity order; **Resource changes** retains ordered actions,
 search, and severity filters. Keyboard users can Tab to findings and open them with
 Enter or Space. [Desktop screenshot](docs/screenshots/first-review-desktop.png) ·
@@ -237,13 +297,27 @@ a pinned Trivy secret/misconfiguration scan. No privileged cloud credentials or
 model keys are supplied. Real Terraform generation and automatic PR comments
 remain approval-gated future integrations. GitHub-hosted jobs were not run locally.
 
+For the deployment release, run these additional local checks before approval:
+
+```bash
+terraform -chdir=infra fmt -check -recursive
+terraform -chdir=infra init -backend=false
+terraform -chdir=infra validate
+.venv/bin/python -m scripts.check_deployment_contract
+npm --prefix frontend run build
+```
+
+The post-deploy `/api/health` and synthetic review check is
+[`scripts/smoke_deployed.py`](scripts/smoke_deployed.py); it remains AWS-only
+pending until run against the CloudFront output.
+
 The default Docker target remains the small core analyzer. Build the optional AI
 target with `docker build --target ai -t infraguard-ai:ai .`. Docker packages only
 allowlisted source, curated public knowledge, and the original creation fixture;
 it does not copy credentials, real plans, cached responses, or local indexes. Both
-runtime targets use an unprivileged user. The lightweight API and Lambda images
-were built and smoke-tested locally; deployed AWS behavior and full AI/RAG Lambda
-packaging remain unverified.
+runtime targets use an unprivileged user. The Lambda image was built for
+`linux/amd64` and passed a local runtime smoke test. AWS execution and full AI/RAG
+Lambda packaging remain unverified.
 
 ## Optional Gemini and RAG
 
@@ -265,9 +339,12 @@ The service sends only built-in rule IDs and authored documentation context, nev
 Terraform addresses, values, tags, passwords, CIDRs, or IAM policy documents.
 
 Configuration names and safe defaults are listed in [.env.example](.env.example).
-Keep the real Gemini key in `GEMINI_API_KEY` in your development shell, never in
-source, a committed file, command history, Docker layers, or the frontend. `.env`
-files are ignored and are **not automatically loaded**.
+For approved local development, provide the real Gemini key through the
+`GEMINI_API_KEY` environment variable; never put it in source, a committed file,
+command history, Docker layers, or the frontend. Hosted code reads a Standard
+SecureString from SSM using `GEMINI_PARAMETER_NAME`; Terraform stores only its
+name and grants access to that one parameter. `.env` files are ignored and are
+**not automatically loaded**.
 
 **Only after explicit approval for live API usage**, configure the shell and build
 the index once:
@@ -317,9 +394,9 @@ See [AI implementation and limitations](docs/ai-integration.md).
 | Policy and delivery | OPA/Conftest, Docker, GitHub Actions, Trivy | Reports, thresholds, tested Rego, and CI scanner configuration implemented |
 | API and UI | FastAPI, React | Implemented locally: scenarios, uploads, themes, reports, guarded AI |
 | AI and retrieval | Gemini API, Gemini embeddings, FAISS | Implemented with mocked tests; disabled by default; no live calls made |
-| AWS runtime | Lambda, API Gateway, private S3, CloudFront | Planned; nothing provisioned |
+| AWS runtime | Lambda, API Gateway, private S3, CloudFront, on-demand DynamoDB | Terraform prepared; nothing provisioned |
 | Operations | CloudWatch, Lambda Powertools, SNS, EventBridge, AWS Budgets | Local JSON logs implemented; AWS integration planned |
-| State and secrets | DynamoDB quotas/history/cache where needed; SSM Parameter Store SecureString | Quota/cache adapter implemented and mock-tested; live verification, incident history, and SSM planned |
+| State and secrets | DynamoDB quotas/cache; SSM Parameter Store SecureString | Adapter and IAM scope prepared; live verification and SSM parameter creation not done |
 
 Kubernetes, Helm, EKS, continuously running EC2 instances, NAT gateways, and
 managed vector databases are excluded. Terraform fixtures can describe resources
@@ -336,12 +413,12 @@ such as databases or instances without deploying them as platform dependencies.
 6. Complete offline: official Gemini SDK adapter, curated-document chunking/embeddings, FAISS retrieval, citation validation, and mocked generation/fallback tests. Live validation requires approval.
 7. Complete locally: FastAPI/React, input/privacy controls, distributed quota/cache adapter and hosted lock, API/UI/concurrency tests, production build, Docker/Lambda packaging.
 8. Prepare approval-gated AWS Terraform and cost/observability configuration.
-9. Add idempotent alarm handling and optional AI incident summaries with fallback.
-10. Validate reliability, security, cost assumptions, and the portfolio demonstration.
+9. Add a separate, authenticated incident-summary pipeline and a real GitHub PR trigger; neither is implemented.
+10. Validate reliability, security, cost assumptions, and the public portfolio demonstration.
 
 The [roadmap](docs/roadmap.md) defines acceptance checks and deployment gates.
-Cloud cost monitors, real distributed-table verification, authentication for custom
-plans, and incident automation remain before a hosted release. Live-provider smoke
+Cloud cost monitors, real distributed-table verification, GitHub PR ingestion,
+incident automation, and the public deployment remain unverified. Live-provider smoke
 testing needs approval; full AI/RAG Lambda packaging and cold-start measurements
 remain release checks. The lightweight API and Lambda images build and pass offline
 handler smoke checks; these are not deployed cloud measurements.

@@ -1,0 +1,37 @@
+{
+  "scenario_id": "public-ssh",
+  "advisory": {
+    "status": "saved",
+    "source": "saved_sample",
+    "reason": "ai_disabled",
+    "evidence_trace": {
+      "retrieved_material": [],
+      "model_inference": "none",
+      "evidence_missing": true,
+      "note": "Saved offline guidance. No document retrieval or live Gemini call was performed."
+    },
+    "items": [
+      {
+        "rule_id": "IG009",
+        "explanations": [
+          {
+            "text": "Public ingress covers all protocols, all ports, or TCP administrative ports.",
+            "citation": null
+          }
+        ],
+        "impacts": [
+          {
+            "text": "Impact depends on the affected resource and deployment context.",
+            "citation": null
+          }
+        ],
+        "remediations": [
+          {
+            "text": "Restrict source ranges and ports; verify whether administrative access is required.",
+            "citation": null
+          }
+        ]
+      }
+    ]
+  }
+}

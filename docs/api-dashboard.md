@@ -33,7 +33,10 @@ Report schema 1.0 is preserved. Decisions use the existing threshold function.
 `policy.conftest_executed` is false: the API does not claim OPA ran. Rego enforcement
 remains a separate CI step. HTTP 200 can contain a failed threshold; invalid fields
 or plans return 422, unknown scenarios 404, unsupported media 415, oversized input
-413, forbidden origins 403, and request limits 429 with Retry-After.
+413, and request limits 429 with Retry-After. A browser request from a non-allowed
+origin does not receive an `Access-Control-Allow-Origin` response header, so browser
+JavaScript cannot read it. CORS is not authentication and does not stop non-browser
+clients.
 
 Uploads are JSON bodies, avoiding multipart spooling and extra dependencies. The
 browser reads files into memory. Strict decoding rejects duplicate fields, NaN,
@@ -45,9 +48,11 @@ existing duplicate handling. Chunked bodies are bounded before JSON decoding;
 compressed bodies are rejected.
 
 CORS accepts explicit `INFRAGUARD_CORS_ORIGINS`, comma separated without paths,
-wildcards, or credentials. Defaults are localhost/127.0.0.1 port 5173. Untrusted
-browser origins cannot send mutation requests. CORS is not authentication;
-non-browser callers can use this local API. A **30-request/minute aggregate limit
+wildcards, or credentials. Local defaults are localhost/127.0.0.1 port 5173. The
+Terraform release default is the exact origin `https://taditharun.github.io`;
+same-origin CloudFront calls do not need CORS. Non-allowed browser origins cannot
+read responses through JavaScript, but CORS does not prevent direct API calls. A
+**30-request/minute aggregate limit
 per process**, excluding health/OPTIONS, protects each worker. API Gateway
 throttling and Lambda reserved concurrency are still required for hosted request
 cost protection. This limiter is not distributed or an AWS billing cap.
@@ -111,9 +116,10 @@ reuse before enabling public AI. Offline tests use a locked transaction simulato
 and botocore Stubber; they do not prove live DynamoDB expression/IAM behavior.
 
 The lightweight API/Lambda images omit Google/FAISS dependencies. The optional
-`api-ai` Docker target includes them. A separate hosted RAG worker, private index
-delivery, and SSM key retrieval remain the AWS milestone. Never put a key in a
-`VITE_` variable. No `.env` file is automatically loaded.
+`api-ai` Docker target includes them. The release plan supports a named,
+externally-created SSM SecureString and grants `ssm:GetParameter` only to its
+parameter ARN; hosted AI remains disabled until quota and packaging checks pass.
+Never put a key in a `VITE_` variable. No `.env` file is automatically loaded.
 
 ## Tests and packaging
 
@@ -136,12 +142,14 @@ docker build --target frontend-dist --output type=local,dest=build/dashboard .
 invoke the adapter offline. Image builds cannot establish deployed IAM, event
 routing, latency, or cost. React targets static S3/CloudFront and FastAPI targets
 on-demand Lambda; Uvicorn/Vite are local developer processes. Full AI/RAG Lambda
-packaging, native wheel/cold-start measurements, and SSM remain release checks.
+packaging, native wheel/cold-start measurements, and external SSM parameter
+creation remain release checks.
 See [local Lambda verification](lambda-packaging.md) for a reproducible invocation
 through the actual runtime entrypoint, distinct from the direct adapter smoke test.
 Public custom-plan workflows require reviewed authentication; anonymous AI remains
-limited to synthetic scenarios. Cost targets are $1–$5 normal/$20 planned maximum,
-not an implemented billing cap. No cloud resources or live metrics exist.
+limited to synthetic scenarios. At 100 visits/day, current usage estimate is about
+$0.30–$1.10/month for AWS, plus small SSM use and up to $1/month reserved Gemini use.
+This is not a billing cap. No cloud resources or live metrics exist.
 
 Frontend tests mock HTTP and exercise loading, errors, stale results, findings,
 downloads, citations, source restrictions, and themes. Backend tests mock AWS/Gemini,
@@ -149,13 +157,13 @@ race independent quota adapters, verify limits/rollback and input/CORS/privacy
 boundaries, and preserve the existing test suite. CI adds the same UI test/build
 steps without credentials. Infrastructure deployment remains approval-gated.
 
-## Milestone verification: November 28, 2026
+## Previous milestone verification
 
 | Check | Actual result |
 | --- | --- |
-| Complete Python unittest suite, local Python 3.14.4 | 128 tests passed in 3.262 seconds |
-| Frontend Vitest suite | 18 tests passed across 2 files |
-| Vite production build, Node 24.18.0 | Passed; JS 242.47 kB / 75.77 kB gzip, CSS 22.98 kB / 5.24 kB gzip |
+| Complete Python unittest suite | 128 tests passed in an earlier run |
+| Frontend Vitest suite | 26 tests passed in an earlier run |
+| Vite production build | Passed in an earlier run |
 | Conftest policy verification | 6 tests passed |
 | API and Lambda container builds | Both built with Python 3.12 |
 | Each final image, network disabled | Non-root runtime, HTTP API v2 health, both replacement orders, disabled-AI fallback passed |
@@ -186,23 +194,11 @@ browser accessibility tree and DOM measurements. No screenshot artifact is claim
 Existing engine, parser, reporting, fixtures, policies, and prior user edits are
 preserved. No commit, push, live model call, or cloud provisioning occurred.
 
-## First-review UI refinement
+## Saved offline guidance
 
-The dashboard now starts with **Run sample review**, defaulting to the existing
-**Create before destroy** scenario. Its change and severity counts come from the
-canonical report. Findings sort on a copy, highest severity first; JSON downloads
-retain the original report order and Markdown remains server-rendered. Each finding
-opens to rule/action evidence and the authored reviewer action. The existing
-resource inspection, upload, themes, guidance, and observability views remain.
-
-Verification: 26 frontend tests across three files passed; the production build
-passed (249.17 kB JS, 77.27 kB gzip); all 128 Python regressions passed. Browser
-checks covered 1440px desktop and 390px mobile CSS layouts without horizontal
-overflow, native disclosure Enter/Space keys, source-tab Arrow/Home keys, focus
-after analysis, and 44px mobile download targets. Both actual download-button
-Blobs contained IG002 and the expected ordered actions. Native file saving is not
-observable through this integrated browser; no saved-file result is claimed.
-
-[Desktop](screenshots/first-review-desktop.png) and
-[mobile](screenshots/first-review-mobile.png) screenshots are scaled to the editor's
-browser surface. Hosted AI remained disabled; no Gemini or AWS calls were made.
+The dashboard starts with the synthetic **Internet-facing SSH** scenario. Its
+bundled advisory is explicitly marked `saved`; its trace says that no documents
+were retrieved and no model inference occurred. Other unavailable explanations use
+authored bundled-rule fallback. Neither is evidence retrieved for a live event.
+GitHub PR triggers and incident summaries are not implemented. Current local
+validation results are reported in the project status; no live service is claimed.

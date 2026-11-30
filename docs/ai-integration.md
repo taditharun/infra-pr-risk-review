@@ -92,10 +92,19 @@ The worst-case provider time is two phases times timeout times attempts, plus lo
 processing; size a future Lambda timeout accordingly.
 
 Real development keys belong only in `GEMINI_API_KEY`. The application does not
-load `.env` files automatically or print keys. Plans, addresses, tags, policies,
-passwords, and exception bodies do not enter prompts, embedding queries, cache keys,
-or provider error output. The public curated corpus alone is embedded during
-ingestion. Cache entries contain only validated selections of public statements.
+load `.env` files automatically or print keys. Hosted mode reads a Standard
+SecureString using `GEMINI_PARAMETER_NAME`; Terraform stores only the parameter name
+and grants `ssm:GetParameter` on its exact ARN. The parameter must be created outside
+Terraform. Plans, addresses, tags, policies, passwords, and exception bodies do not
+enter prompts, embedding queries, cache keys, or provider error output. The public
+curated corpus alone is embedded during ingestion. Cache entries contain only
+validated selections of public statements.
+
+The `public-ssh` dashboard scenario has a bundled saved advisory for offline
+demonstration. It is marked `source: saved_sample`, has no citations, and its
+evidence trace explicitly records that no document retrieval or live model inference
+occurred. Other unavailable explanations use deterministic bundled rules. Neither
+path is a live Gemini/RAG result.
 
 SQLite is host-local coordination, not a distributed service. The
 [DynamoDB adapter](../src/ai/dynamo.py) now atomically reserves global and tenant
@@ -107,11 +116,12 @@ retrieval, and state abstractions can support a future bounded incident fact
 catalog; raw CloudWatch messages must never be passed directly to this service.
 
 The default Docker build remains core-only. The optional `ai` target installs
-pinned SDK/FAISS dependencies and runs as an unprivileged user. Build native wheels
-for the actual Lambda Python/CPU architecture, measure package size and cold starts,
-and configure writable `/tmp` paths before deployment. Later API work adds tested
-lightweight API/Lambda images, without the native AI dependencies. No cloud Lambda
-deployment has been built or invoked; full AI package/cold-start checks remain.
+pinned SDK/FAISS dependencies and runs as an unprivileged user. The release
+`Dockerfile.lambda` is the lightweight API-only image; hosted AI therefore remains
+disabled in that image. A separate AI-enabled Lambda image, native wheels for the
+Lambda Python/CPU architecture, package-size and cold-start measurements, and
+writable `/tmp` validation are still required before enabling hosted RAG. No cloud
+Lambda deployment has been built or invoked.
 
 ## Validation performed
 

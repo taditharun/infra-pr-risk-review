@@ -98,10 +98,27 @@ class TestApi(unittest.TestCase):
         self.assertEqual(response.headers['access-control-allow-origin'], 'http://localhost:5173')
         self.assertNotIn('access-control-allow-credentials', response.headers)
         response = self.client.post('/api/analyze', json={}, headers={'Origin': 'https://untrusted.example'})
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 422)
         self.assertNotIn('access-control-allow-origin', response.headers)
         with self.assertRaises(ValueError):
             ApiSettings(origins=('*',))
+        with patch.dict('os.environ', {'INFRAGUARD_CORS_ORIGINS': '*'}):
+            with self.assertRaises(ValueError):
+                ApiSettings.from_env()
+
+    def test_configured_site_origin_is_exact(self):
+        settings = ApiSettings(origins=('https://taditharun.github.io',))
+        with TestClient(create_app(settings=settings, explanations=self.service)) as client:
+            response = client.options('/api/analyze', headers={
+                'Origin': 'https://taditharun.github.io',
+                'Access-Control-Request-Method': 'POST',
+            })
+            self.assertEqual(response.headers['access-control-allow-origin'], 'https://taditharun.github.io')
+            response = client.options('/api/analyze', headers={
+                'Origin': 'https://evil.example',
+                'Access-Control-Request-Method': 'POST',
+            })
+            self.assertNotIn('access-control-allow-origin', response.headers)
 
     def test_burst_limit_returns_retry_after(self):
         with TestClient(create_app(settings=ApiSettings(requests_per_minute=1), explanations=self.service)) as client:
@@ -115,7 +132,10 @@ class TestApi(unittest.TestCase):
         self.service.explain = Mock(wraps=self.service.explain)
         response = self.client.post('/api/explanations', json={'scenario_id': 'public-ssh'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['advisory']['status'], 'fallback')
+        self.assertEqual(response.json()['advisory']['status'], 'saved')
+        self.assertEqual(response.json()['advisory']['source'], 'saved_sample')
+        self.assertTrue(response.json()['advisory']['evidence_trace']['evidence_missing'])
+        self.assertEqual(response.json()['advisory']['evidence_trace']['model_inference'], 'none')
         self.service.explain.assert_called_once_with(['IG009'], tenant='anonymous-scenarios')
         for value in ({'scenario_id': 'public-ssh', 'plan': {}}, {'rule_ids': ['IG001']},
                       {'scenario_id': 'public-ssh', 'tenant': 'bypass'}):
@@ -124,11 +144,21 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.client.get('/api/scenarios/unknown').status_code, 404)
         self.assertEqual(self.service.explain.call_count, 1)
 
+    def test_saved_sample_only_matches_its_approved_scenario(self):
+        response = self.client.post('/api/explanations', json={'scenario_id': 'public-ssh'})
+        advisory = response.json()['advisory']
+        self.assertEqual(advisory['source'], 'saved_sample')
+        self.assertEqual(advisory['items'][0]['rule_id'], 'IG009')
+        self.assertIsNone(advisory['items'][0]['explanations'][0]['citation'])
+        other = self.client.post('/api/explanations', json={'scenario_id': 'wildcard-iam'})
+        self.assertEqual(other.json()['advisory']['source'], 'bundled_rules')
+
     def test_provider_outage_has_deterministic_fallback(self):
         self.service.explain = Mock(side_effect=RuntimeError('SYNTHETIC_SECRET_123'))
         response = self.client.post('/api/explanations', json={'scenario_id': 'public-ssh'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['advisory']['reason'], 'enrichment_unavailable')
+        self.assertEqual(response.json()['advisory']['source'], 'saved_sample')
         self.assertNotIn('SYNTHETIC_SECRET_123', response.text)
         result = self.client.post('/api/analyze', json={'plan': scenario('public-ssh')['plan']}).json()
         self.assertTrue(result['report']['decision']['failed'])

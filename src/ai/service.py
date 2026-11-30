@@ -1,5 +1,6 @@
 """Evidence-constrained explanation orchestration; reusable provider/state boundaries."""
 
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -19,6 +20,8 @@ from .dynamo import DynamoState
 KINDS = ("explanations", "impacts", "remediations")
 PROMPT_VERSION = "evidence-selection-v1"
 KNOWLEDGE_PATH = Path(__file__).resolve().parents[2] / "knowledge" / "curated.json"
+SAVED_SAMPLE_PATH = Path(__file__).with_name("saved_sample.json")
+SAVED_SAMPLE = json.loads(SAVED_SAMPLE_PATH.read_text(encoding="utf-8"))
 
 
 def safe_rule_ids(rule_ids):
@@ -30,12 +33,48 @@ def safe_rule_ids(rule_ids):
 
 
 def fallback(rule_ids, reason):
-    return {"status": "fallback", "reason": reason, "items": [
+    return {"status": "fallback", "source": "bundled_rules", "reason": reason,
+            "evidence_trace": {"retrieved_material": [], "model_inference": "none",
+                               "evidence_missing": True}, "items": [
         {"rule_id": rule, "explanations": [{"text": RULES[rule][1], "citation": None}],
          "impacts": [{"text": "Impact depends on the affected resource and deployment context.", "citation": None}],
          "remediations": [{"text": RULES[rule][2], "citation": None}]}
         for rule in rule_ids
     ]}
+
+
+def saved_sample(reason):
+    advisory = deepcopy(SAVED_SAMPLE["advisory"])
+    advisory["reason"] = reason
+    return advisory
+
+
+class SecretUnavailable(Exception):
+    pass
+
+
+def _load_api_key():
+    hosted = bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME")) or os.getenv("INFRAGUARD_ENV", "local") != "local"
+    if not hosted:
+        return os.getenv("GEMINI_API_KEY", "")
+
+    parameter_name = os.getenv("GEMINI_PARAMETER_NAME", "")
+    if not parameter_name:
+        return ""
+    import boto3
+    from botocore.config import Config
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        client = boto3.client("ssm", config=Config(
+            connect_timeout=2, read_timeout=3,
+            retries={"mode": "standard", "total_max_attempts": 2}))
+        value = client.get_parameter(Name=parameter_name, WithDecryption=True)["Parameter"]["Value"]
+        if not isinstance(value, str) or not value:
+            raise SecretUnavailable
+        return value
+    except (BotoCoreError, ClientError, KeyError, TypeError):
+        raise SecretUnavailable from None
 
 
 class ExplanationService:
@@ -103,7 +142,20 @@ class ExplanationService:
             items.append(output)
         if seen != set(rule_ids):
             raise ValueError("Incomplete evidence response.")
-        return {"status": status, "reason": "validated_evidence", "items": items}
+        retrieved = []
+        seen_sources = set()
+        for item in items:
+            for kind in KINDS:
+                for entry in item[kind]:
+                    citation = entry["citation"]
+                    identity = (citation["url"], citation["chunk_id"])
+                    if identity not in seen_sources:
+                        seen_sources.add(identity)
+                        retrieved.append(citation)
+        return {"status": status, "source": "retrieved_material", "reason": "validated_evidence",
+                "evidence_trace": {"retrieved_material": retrieved,
+                                   "model_inference": "selected_vetted_statement_ids_only",
+                                   "evidence_missing": False}, "items": items}
 
     def explain(self, rule_ids, tenant="local"):
         rules = safe_rule_ids(rule_ids)
@@ -181,7 +233,10 @@ def create_service(settings: Settings, *, for_index=False, state=None):
         knowledge = KnowledgeBase(KNOWLEDGE_PATH)
         index = None if for_index else VectorIndex.load(settings.index_path, knowledge,
                                                         settings.embedding_model, settings.dimensions)
-        api_key = os.getenv("GEMINI_API_KEY", "")
+        try:
+            api_key = _load_api_key()
+        except SecretUnavailable:
+            return ExplanationService(settings, unavailable_reason="secret_unavailable")
         if not api_key:
             return ExplanationService(settings, unavailable_reason="missing_api_key")
         provider = GeminiProvider(settings, api_key)

@@ -25,6 +25,7 @@ const humanReason = {
   distributed_quota_required: 'Hosted AI is locked until shared quotas are verified.',
   configuration_or_index_unavailable: 'AI documentation index or configuration is unavailable.',
   missing_api_key: 'The server has no Gemini API key configured.',
+  secret_unavailable: 'The server could not read its protected Gemini key.',
   enrichment_unavailable: 'AI is unavailable or its usage limit was reached. Built-in guidance is shown.',
   no_findings: 'No matched findings require an explanation.',
 };
@@ -32,6 +33,20 @@ const humanReason = {
 function Statement({ entry }) {
   const url = entry.citation && documentationUrl(entry.citation.url);
   return <li>{entry.text}{url && <a href={url} target="_blank" rel="noopener noreferrer">{entry.citation.title} ↗</a>}</li>;
+}
+
+function EvidenceTrace({ advisory }) {
+  const trace = advisory.evidence_trace || {};
+  const retrieved = Array.isArray(trace.retrieved_material) ? trace.retrieved_material : [];
+  const inference = trace.model_inference === 'selected_vetted_statement_ids_only'
+    ? 'Gemini selected vetted statement IDs only; it did not write the displayed text.'
+    : 'No model inference occurred.';
+  return <div className="evidence-trace" aria-label="Evidence trace">
+    <strong>Evidence trace</strong>
+    <p>{trace.evidence_missing ? 'Evidence missing: no retrieved documents were used.' : `Retrieved material: ${retrieved.length} cited source excerpt(s).`}</p>
+    <p>Model inference: {inference}</p>
+    {trace.note && <p>{trace.note}</p>}
+  </div>;
 }
 
 export default function App() {
@@ -61,7 +76,8 @@ export default function App() {
     Promise.all([request('/scenarios'), request('/health')]).then(([data, status]) => {
       if (active) {
         setScenarios(data.scenarios); setHealth(status);
-        setSelected(current => data.scenarios.some(item => item.id === current) ? current : data.scenarios[0]?.id || '');
+        setSelected(current => data.scenarios.some(item => item.id === 'public-ssh') ? 'public-ssh'
+          : data.scenarios.some(item => item.id === current) ? current : data.scenarios[0]?.id || '');
       }
     }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
@@ -168,7 +184,41 @@ export default function App() {
                 return <details className="resource-item" key={resource.address} open={resources.length === 1}><summary><span className="resource-icon"><Icon name={resource.resource_type?.includes('iam') ? 'shield' : 'cloud'}/></span><div><strong>{resource.address}</strong><div className="resource-meta"><code>{resource.actions.join(' → ')}</code>{resource.actions.includes('delete') && <span className="review-required">[Review required]</span>}</div></div><span className={'severity ' + (severity || 'unmatched')}>{severity || 'No matched rules'}</span><span className="expand">⌄</span></summary><div className="finding-list">{matches.length ? matches.map(item => <article className="finding" key={item.rule_id}><div><span className={'severity ' + item.severity}>{item.severity}</span><code>{item.rule_id}</code></div><p>{item.explanation}</p><div className="remediation"><strong>REVIEWER ACTION</strong><p>{item.reviewer_action}</p></div></article>) : <p>No configured rules matched this resource. Review the full deployment context before approval.</p>}</div></details>;
               })}</div>}
             </ReviewResults>
-            <aside className="panel ai-panel"><div className="panel-heading"><div className="heading-with-icon"><Icon name="spark"/><h2>AI risk intelligence</h2></div><span className={'ai-status ' + (ai?.available ? 'ready' : '')}><span className="dot"/>{!ai ? 'Checking' : ai.available ? 'Configured' : 'Unavailable'}</span></div><div className="ai-content"><span className="eyebrow">CONTEXT, WITH EVIDENCE</span><h3>Understand the why.</h3><p>Optional Gemini guidance grounded in curated AWS and Terraform documentation.</p><div className="ai-boundary"><Icon name="shield" size={17}/><span>AI cannot change severity or policy decisions.</span></div><p className="availability-note">{ai?.available ? 'Configured for synthetic scenarios. Provider availability is checked when you request guidance.' : humanReason[ai?.reason] || 'AI is not ready. Built-in reviewer guidance remains available.'}</p><button className="secondary full-width" disabled={!source || !report || aiLoading || loading} onClick={explain}>{aiLoading ? <><span className="spinner"/>Retrieving guidance…</> : <><Icon name="spark" size={16}/>{ai?.available ? 'Explain this scenario' : 'Show built-in guidance'}</>}</button>{report && !source && <p className="availability-note">AI explanations for uploaded plans are disabled. Use an approved synthetic scenario.</p>}{aiError && <p role="alert" className="error-text">{aiError}</p>}{advisory && <div className="advisory"><span className="label-neutral">{advisory.status === 'fallback' ? 'Built-in guidance · AI fallback' : advisory.status === 'cached' ? 'Validated AI · cached' : 'Validated AI guidance'}</span>{advisory.status === 'fallback' && <p>{humanReason[advisory.reason] || 'Validated AI evidence is unavailable. Built-in guidance is shown.'}</p>}{advisory.items.map(item => <article key={item.rule_id}><h4>{item.rule_id}</h4>{[['explanations', 'Why review'], ['impacts', 'Potential impact'], ['remediations', 'Recommendation']].map(([key, label]) => <div key={key}><strong>{label}</strong><ul>{item[key].map((entry, index) => <Statement key={index} entry={entry}/>)}</ul></div>)}</article>)}</div>}<div className="source-note"><Icon name="book" size={15}/><span>Official documentation sources only.<br/>Citations appear with validated AI guidance.</span></div></div></aside>
+            <aside className="panel ai-panel">
+              <div className="panel-heading">
+                <div className="heading-with-icon"><Icon name="spark"/><h2>AI risk intelligence</h2></div>
+                <span className={'ai-status ' + (ai?.available ? 'ready' : '')}>
+                  <span className="dot"/>{!ai ? 'Checking' : ai.available ? 'Configured' : 'Unavailable'}
+                </span>
+              </div>
+              <div className="ai-content">
+                <span className="eyebrow">CONTEXT, WITH EVIDENCE</span>
+                <h3>Understand the why.</h3>
+                <p>Optional Gemini guidance grounded in curated AWS and Terraform documentation.</p>
+                <div className="ai-boundary"><Icon name="shield" size={17}/><span>AI cannot change severity or policy decisions.</span></div>
+                <p className="availability-note">{ai?.available ? 'Configured for synthetic scenarios. Provider availability is checked when you request guidance.' : humanReason[ai?.reason] || 'AI is not ready. Built-in reviewer guidance remains available.'}</p>
+                <button className="secondary full-width" disabled={!source || !report || aiLoading || loading} onClick={explain}>
+                  {aiLoading ? <><span className="spinner"/>Retrieving guidance…</> : <><Icon name="spark" size={16}/>{ai?.available ? 'Explain this scenario' : 'Show built-in guidance'}</>}
+                </button>
+                {report && !source && <p className="availability-note">AI explanations for uploaded plans are disabled. Use an approved synthetic scenario.</p>}
+                {aiError && <p role="alert" className="error-text">{aiError}</p>}
+                {advisory && <div className="advisory">
+                  <span className="label-neutral">
+                    {advisory.status === 'saved' ? 'Saved sample · offline only'
+                      : advisory.status === 'fallback' ? 'Built-in fallback · evidence missing'
+                        : advisory.status === 'cached' ? 'Validated retrieved evidence · cached' : 'Validated retrieved evidence'}
+                  </span>
+                  {advisory.status === 'fallback' && <p>{humanReason[advisory.reason] || 'Validated AI evidence is unavailable. Built-in guidance is shown.'}</p>}
+                  <EvidenceTrace advisory={advisory}/>
+                  {advisory.items.map(item => <article key={item.rule_id}>
+                    <h4>{item.rule_id}</h4>
+                    {[['explanations', 'Why review'], ['impacts', 'Potential impact'], ['remediations', 'Recommendation']].map(([key, label]) =>
+                      <div key={key}><strong>{label}</strong><ul>{item[key].map((entry, index) => <Statement key={index} entry={entry}/>)}</ul></div>)}
+                  </article>)}
+                </div>}
+                <div className="source-note"><Icon name="book" size={15}/><span>Official documentation sources only.<br/>Citations appear with validated AI guidance.</span></div>
+              </div>
+            </aside>
           </div>
           <section className="observability-teaser"><span className="tinted-icon"><Icon name="pulse"/></span><div><h3>From change intelligence to operational awareness.</h3><p>CloudWatch metrics and incident summaries are planned. No live telemetry is connected.</p></div><button className="text-button" onClick={() => setSection('observability')}>Explore observability<Icon name="arrow" size={16}/></button></section>
         </>}

@@ -9,3 +9,17 @@ build/
 node_modules/
 dist/
 coverage/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+.aws/
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret

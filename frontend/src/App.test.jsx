@@ -21,7 +21,10 @@ beforeEach(() => {
     if (path === '/health') return health;
     if (path.startsWith('/scenarios/')) return { plan: { resource_changes: [] } };
     if (path === '/analyze') return { report, markdown: '# Deterministic report', ai: health.ai };
-    if (path === '/explanations') return { advisory: { status: 'fallback', reason: 'disabled', items: [] }, ai: health.ai };
+    if (path === '/explanations') return { advisory: {
+      status: 'fallback', source: 'bundled_rules', reason: 'disabled',
+      evidence_trace: { retrieved_material: [], model_inference: 'none', evidence_missing: true }, items: [],
+    }, ai: health.ai };
     throw new Error('Unexpected path');
   });
 });
@@ -133,19 +136,43 @@ describe('review workflow', () => {
   it('marks fallback guidance honestly and keeps the deterministic report', async () => {
     await analyzed();
     fireEvent.click(screen.getByRole('button', { name: /Show built-in guidance/ }));
-    await screen.findByText('Built-in guidance · AI fallback');
+    await screen.findByText('Built-in fallback · evidence missing');
     expect(request).toHaveBeenCalledWith('/explanations', { method: 'POST', body: '{"scenario_id":"database-replacement"}' });
+    expect(screen.getByText('Evidence missing: no retrieved documents were used.')).toBeTruthy();
     expect(screen.getByText('[Review required]')).toBeTruthy();
+  });
+
+  it('labels the bundled offline sample and says no model or retrieval ran', async () => {
+    const original = request.getMockImplementation();
+    request.mockImplementation(path => path === '/explanations' ? Promise.resolve({
+      ai: health.ai,
+      advisory: {
+        status: 'saved', source: 'saved_sample', reason: 'disabled',
+        evidence_trace: {
+          retrieved_material: [], model_inference: 'none', evidence_missing: true,
+          note: 'Saved offline guidance. No document retrieval or live Gemini call was performed.',
+        },
+        items: [],
+      },
+    }) : original(path));
+    await analyzed();
+    fireEvent.click(screen.getByRole('button', { name: /Show built-in guidance/ }));
+    await screen.findByText('Saved sample · offline only');
+    expect(screen.getByText(/Model inference: No model inference occurred/)).toBeTruthy();
+    expect(screen.getByText(/No document retrieval or live Gemini call/)).toBeTruthy();
   });
 
   it('renders only approved documentation citation links and escapes HTML', async () => {
     const original = request.getMockImplementation();
     request.mockImplementation(path => path === '/explanations' ? Promise.resolve({ ai: health.ai, advisory: {
-      status: 'generated', items: [{ rule_id: 'IG002', explanations: [{ text: '<script>bad()</script>', citation: { url: 'https://docs.aws.amazon.com/test', title: 'AWS guidance' } }], impacts: [], remediations: [] }],
+      status: 'generated', source: 'retrieved_material',
+      evidence_trace: { retrieved_material: [{ url: 'https://docs.aws.amazon.com/test' }], model_inference: 'selected_vetted_statement_ids_only', evidence_missing: false },
+      items: [{ rule_id: 'IG002', explanations: [{ text: '<script>bad()</script>', citation: { url: 'https://docs.aws.amazon.com/test', title: 'AWS guidance' } }], impacts: [], remediations: [] }],
     } }) : original(path));
     await analyzed();
     fireEvent.click(screen.getByRole('button', { name: /Show built-in guidance/ }));
     expect((await screen.findByRole('link', { name: /AWS guidance/ })).href).toBe('https://docs.aws.amazon.com/test');
+    expect(screen.getByText(/Gemini selected vetted statement IDs only/)).toBeTruthy();
     expect(screen.getByText('<script>bad()</script>')).toBeTruthy();
     expect(document.querySelector('script')).toBeNull();
     expect(documentationUrl('javascript:alert(1)')).toBeNull();
