@@ -37,27 +37,44 @@ Run all commands from the repository root. Do not skip the digest step.
 
 ### 1. Bootstrap ECR only (approval required)
 
-Only continue if `aws ecr describe-repositories` succeeds for
-`infraguard-demo-lambda` in `ap-south-1`. The Terraform plan must show only the ECR
-repository and lifecycle policy. Show the plan and ask for approval before applying.
-Do not continue while access is denied or if the plan includes any other changes.
+Check the intended account and repository in Mumbai:
 
 ```bash
+export AWS_PROFILE=infraguard
 export AWS_REGION=ap-south-1
+aws ecr describe-repositories \
+  --profile "$AWS_PROFILE" \
+  --region "$AWS_REGION" \
+  --repository-names infraguard-demo-lambda
+```
+
+- If the repository exists, check whether Terraform already manages it.
+- If AWS returns `RepositoryNotFoundException`, prepare the bootstrap plan below.
+- If AWS returns `AccessDenied` or another unexpected error, resolve it before proceeding.
+
+Prepare and inspect the plan:
+
+```bash
 terraform -chdir=infra init
 terraform -chdir=infra plan -out=ecr-bootstrap.tfplan \
   -target=aws_ecr_repository.lambda \
   -target=aws_ecr_lifecycle_policy.lambda \
   -var="aws_region=${AWS_REGION}"
 terraform -chdir=infra show -no-color ecr-bootstrap.tfplan
-# Stop here. Apply only after explicit user approval.
+```
+
+Review the saved plan. For a fresh bootstrap, it should add only the ECR
+repository and its lifecycle policy, with zero changes and zero destroys.
+Run the following commands only after explicit approval:
+
+```bash
 terraform -chdir=infra apply ecr-bootstrap.tfplan
 ECR_REPOSITORY=$(terraform -chdir=infra output -raw ecr_repository_url)
 ```
 
-The ECR repository uses immutable tags, AES-256 encryption, scan-on-push, and
-retention for the five newest `release-*` images plus seven-day cleanup for
-untagged images.
+The ECR repository uses immutable tags, AES-256 encryption, scan-on-push,
+and retention for the five newest `release-*` images, plus seven-day
+cleanup for untagged images.
 
 ### 2. Build and publish the image, then capture its digest (push approval required)
 
