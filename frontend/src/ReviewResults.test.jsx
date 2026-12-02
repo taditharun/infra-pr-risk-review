@@ -40,8 +40,6 @@ describe('report presentation', () => {
   it('opens native finding disclosures with the rule, actions, evidence and next step', () => {
     render(<ReviewResults result={result} sourceName="Synthetic sample" />);
     const disclosure = document.querySelector('.review-finding');
-    expect(disclosure.open).toBe(false);
-    fireEvent.click(disclosure.querySelector('summary'));
     expect(disclosure.open).toBe(true);
     expect(disclosure.textContent).toContain('Rule IDC');
     expect(disclosure.textContent).toContain('Planned actionscreate → delete');
@@ -49,6 +47,8 @@ describe('report presentation', () => {
     expect(disclosure.textContent).toContain('Verify a tested restore');
     fireEvent.click(disclosure.querySelector('summary'));
     expect(disclosure.open).toBe(false);
+    fireEvent.click(disclosure.querySelector('summary'));
+    expect(disclosure.open).toBe(true);
   });
 
   it('moves focus to the completed results heading', () => {
