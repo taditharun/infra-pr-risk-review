@@ -20,7 +20,7 @@ function Finding({ finding }) {
         <span className="finding-title">
           <strong>{finding.explanation}</strong>
           <code>{finding.address}</code>
-          <span className="finding-action-preview"><code>{finding.actions.join(' → ')}</code>
+          <span className="finding-action-preview"><code>{finding.rule_id}</code><code>{finding.actions.join(' → ')}</code>
             {finding.actions.includes('delete') && <span className="review-required">[Review required]</span>}
           </span>
         </span>
@@ -56,14 +56,8 @@ export default function ReviewResults({ result, sourceName, children }) {
 
   if (!report) {
     return <section className="panel review-empty" aria-labelledby="review-empty-heading">
-      <span className="eyebrow">YOUR FIRST REVIEW</span>
-      <h2 id="review-empty-heading">One sample. Clear next steps.</h2>
-      <p>Explore a real response from the risk engine using synthetic infrastructure. Nothing is deployed.</p>
-      <ol className="review-steps">
-        <li><strong>Run the sample</strong><span>See exactly which infrastructure actions are planned.</span></li>
-        <li><strong>Open a finding</strong><span>See its rule, planned actions, and suggested next step.</span></li>
-        <li><strong>Take the report</strong><span>Download the same evidence as JSON or Markdown.</span></li>
-      </ol>
+      <h2 id="review-empty-heading">Review results</h2>
+      <p>Run a review to see planned changes, findings, and downloadable reports here.</p>
     </section>;
   }
 
@@ -84,11 +78,11 @@ export default function ReviewResults({ result, sourceName, children }) {
         <p>{sourceName} <span aria-hidden="true">·</span> {report.summary.resource_count} {report.summary.resource_count === 1 ? 'resource' : 'resources'} reviewed <span aria-hidden="true">·</span> {report.summary.finding_count} {report.summary.finding_count === 1 ? 'finding' : 'findings'}</p>
       </div>
       <div className="report-downloads" role="group" aria-label="Download risk report">
-        <span>Take the report</span>
         <div className="download-actions">
-          <button aria-label="Download JSON report" onClick={() => download(JSON.stringify(report, null, 2), 'json')}>↓ JSON</button>
-          <button aria-label="Download Markdown report" onClick={() => download(result.markdown, 'markdown')}>↓ Markdown</button>
+          <button aria-label="Download JSON report" onClick={() => download(JSON.stringify(report, null, 2), 'json')}>Download JSON</button>
+          <button aria-label="Download Markdown report" onClick={() => download(result.markdown, 'markdown')}>Download Markdown</button>
         </div>
+        <a href="#analyze-heading">Back to plan</a>
       </div>
     </div>
 
