@@ -31,21 +31,23 @@ beforeEach(() => {
 
 async function analyzed() {
   render(<App />);
-  await screen.findByRole('heading', { name: 'Database replacement' });
+  await screen.findByRole('option', { name: 'Database replacement' });
   fireEvent.click(screen.getByRole('button', { name: /Run sample review/ }));
   await screen.findByText('Review required · CI threshold exceeded');
 }
 
 describe('review workflow', () => {
-  it('shows empty counts and honest AI and telemetry status before analysis', async () => {
+  it('starts with a focused review and navigation to the architecture', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
-    expect(screen.getByText('One sample. Clear next steps.')).toBeTruthy();
+    await screen.findByRole('option', { name: 'Database replacement' });
+    expect(screen.getByRole('heading', { name: 'Review results' })).toBeTruthy();
     expect(document.querySelector('.change-counts')).toBeNull();
-    expect(screen.getByText('Unavailable')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Observability/ }));
-    expect(screen.getByText('NOT CONNECTED')).toBeTruthy();
-    expect(screen.queryByText(/99.9%/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show built-in guidance/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Observability/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }));
+    expect(screen.getByRole('heading', { name: 'How InfraGuard reviews a plan' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Risk review' }));
+    expect(screen.getByRole('button', { name: 'Run sample review' }).disabled).toBe(false);
   });
 
   it('renders ordered replacement actions, deterministic decisions and remediation', async () => {
@@ -89,7 +91,7 @@ describe('review workflow', () => {
     let resolve;
     request.mockImplementation(path => path === '/analyze' ? new Promise(done => { resolve = done; }) : original(path));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
+    await screen.findByRole('option', { name: 'Database replacement' });
     fireEvent.click(screen.getByRole('button', { name: /Run sample review/ }));
     const button = await screen.findByRole('button', { name: /Running review/ });
     expect(button.disabled).toBe(true);
@@ -101,7 +103,7 @@ describe('review workflow', () => {
     const original = request.getMockImplementation();
     request.mockImplementation(path => path === '/analyze' ? Promise.reject(new Error('API unavailable.')) : original(path));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
+    await screen.findByRole('option', { name: 'Database replacement' });
     fireEvent.click(screen.getByRole('button', { name: /Run sample review/ }));
     expect((await screen.findByRole('alert')).textContent).toBe('API unavailable.');
     expect(screen.queryByText('[Review required]')).toBeNull();
@@ -109,7 +111,7 @@ describe('review workflow', () => {
 
   it('blocks invalid uploaded JSON and restricts uploaded-plan AI', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
+    await screen.findByRole('option', { name: 'Database replacement' });
     fireEvent.click(screen.getByRole('tab', { name: /Upload a plan/ }));
     fireEvent.change(screen.getByLabelText('Terraform plan JSON'), { target: { value: '{' } });
     fireEvent.click(screen.getByRole('button', { name: /Analyze plan/ }));
@@ -117,13 +119,14 @@ describe('review workflow', () => {
     fireEvent.change(screen.getByLabelText('Terraform plan JSON'), { target: { value: '{"resource_changes":[]}' } });
     fireEvent.click(screen.getByRole('button', { name: /Analyze plan/ }));
     await screen.findByText('[Review required]');
-    expect(screen.getByRole('button', { name: /Show built-in guidance/ }).disabled).toBe(true);
-    expect(screen.getByText(/AI explanations for uploaded plans are disabled/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Show built-in guidance/ })).toBeNull();
+    expect(screen.getByText(/expand a finding/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Run sample review' })).toBeNull();
   });
 
   it('preserves duplicate plan fields so strict server validation can reject them', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
+    await screen.findByRole('option', { name: 'Database replacement' });
     fireEvent.click(screen.getByRole('tab', { name: /Upload a plan/ }));
     const raw = '{"resource_changes":[],"resource_changes":[{"delete":"do not hide"}]}';
     fireEvent.change(screen.getByLabelText('Terraform plan JSON'), { target: { value: raw } });
@@ -188,7 +191,7 @@ describe('review workflow', () => {
 
   it('supports arrow, Home and End keys between the source tabs', async () => {
     render(<App />);
-    await screen.findByRole('heading', { name: 'Database replacement' });
+    await screen.findByRole('option', { name: 'Database replacement' });
     const samples = screen.getByRole('tab', { name: /Sample scenarios/ });
     const upload = screen.getByRole('tab', { name: /Upload a plan/ });
     samples.focus();
@@ -206,10 +209,41 @@ describe('review workflow', () => {
     const sample = { ...scenario, id: 'create-before-destroy', name: 'Create before destroy' };
     request.mockImplementation(path => path === '/scenarios' ? Promise.resolve({ scenarios: [scenario, sample] }) : original(path));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Create before destroy' });
+    await screen.findByRole('option', { name: 'Create before destroy' });
     fireEvent.click(screen.getByRole('button', { name: 'Run sample review' }));
     await screen.findByRole('heading', { name: 'Your review results' });
     expect(request.mock.calls.some(([path]) => path === '/scenarios/create-before-destroy')).toBe(true);
     expect(request.mock.calls.some(([path]) => path === '/explanations')).toBe(false);
+  });
+
+  it('reviews the sample selected next to the action even when health status fails', async () => {
+    const original = request.getMockImplementation();
+    const sample = { ...scenario, id: 'public-ssh', name: 'Internet-facing SSH' };
+    request.mockImplementation(path => {
+      if (path === '/health') return Promise.reject(new Error('Health status unavailable.'));
+      if (path === '/scenarios') return Promise.resolve({ scenarios: [scenario, sample] });
+      return original(path);
+    });
+    render(<App />);
+    await screen.findByText('Engine status unavailable');
+    const picker = screen.getByRole('combobox', { name: 'Sample scenario' });
+    expect(picker.value).toBe('public-ssh');
+    fireEvent.change(picker, { target: { value: scenario.id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run sample review' }));
+    await screen.findByRole('heading', { name: 'Your review results' });
+    expect(request).toHaveBeenCalledWith(`/scenarios/${scenario.id}`);
+    expect(document.querySelector('.review-finding summary').textContent).toContain('IG002');
+  });
+
+  it('recovers from a failed sample-list request without reloading the page', async () => {
+    const original = request.getMockImplementation();
+    request.mockImplementationOnce(() => Promise.reject(new Error('Network error.')));
+    render(<App />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Network error.');
+    expect(screen.getByRole('button', { name: 'Run sample review' }).disabled).toBe(true);
+    request.mockImplementation(original);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry loading samples' }));
+    await screen.findByRole('option', { name: 'Database replacement' });
+    expect(screen.getByRole('button', { name: 'Run sample review' }).disabled).toBe(false);
   });
 });
