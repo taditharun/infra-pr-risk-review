@@ -1,10 +1,10 @@
 # InfraGuard AI deployment runbook
 
-This is the release procedure for the Terraform in [`infra/`](../infra/). It is
-approval-gated: ECR access was previously denied, no AWS resource has been
-applied, no ECR image has been uploaded, and live smoke checks are pending. Re-run
-the read-only ECR access check before proceeding. If denied, stop; do not use
-another identity or workaround.
+This is the approval-gated release procedure for the Terraform in
+[`infra/`](../infra/). The deterministic demo is live and has passed the public
+health and synthetic review checks. For a frontend-only release, start at step 4
+using the existing state outputs. Re-run the read-only ECR access check before
+any backend release. [Live demo](https://d3cq5fi5so6hho.cloudfront.net/)
 
 ## Release contract
 
@@ -137,18 +137,18 @@ export FRONTEND_BUCKET=$(terraform -chdir=infra output -raw frontend_bucket_name
 export DISTRIBUTION_ID=$(terraform -chdir=infra output -raw cloudfront_distribution_id)
 
 # Hashed Vite assets can be cached for a year.
-aws s3 sync frontend/dist "s3://${FRONTEND_BUCKET}" --delete \
+aws s3 sync frontend/dist "s3://${FRONTEND_BUCKET}" \
   --exclude index.html --cache-control 'public,max-age=31536000,immutable'
 # Keep the entry point quickly replaceable.
 aws s3 cp frontend/dist/index.html "s3://${FRONTEND_BUCKET}/index.html" \
   --cache-control 'no-cache,no-store,must-revalidate' \
   --content-type 'text/html; charset=utf-8'
-aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/*'
+aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths '/' '/index.html'
 ```
 
 ## Post-deploy checks
 
-After CloudFront has finished deploying, run the read-only synthetic checks:
+After the invalidation completes, run the read-only synthetic checks:
 
 ```bash
 export FRONTEND_URL=$(terraform -chdir=infra output -raw cloudfront_url)
@@ -159,8 +159,7 @@ The check requires `/api/health` to return 200, `Cache-Control: no-store`,
 deterministic engine status, and hosted AI disabled. It then fetches the
 server-owned `create-before-destroy` scenario and submits it to `/api/analyze`,
 expecting the real `IG002` finding and the `create -> delete` action order.
-Until this has been run against AWS, the deployment remains **AWS-only check
-pending**. Do not mark the release healthy from Terraform output alone.
+Run the check on each release to verify the API behavior through CloudFront.
 
 ## Public routes and limits
 
@@ -220,7 +219,8 @@ use its new digest after approval.
 ### Frontend release
 
 Retain the previous `frontend/dist` directory or an approved artifact. Upload
-it with the same `s3 sync` and `index.html` commands, then invalidate `/*`.
+it with the same `s3 sync` and `index.html` commands, then invalidate `/` and
+`/index.html`.
 S3 versioning is enabled as a recovery aid, but a version restore is an
 operator action and should be verified per object before use. Roll back the
 frontend independently from the backend when the API contract remains valid.
