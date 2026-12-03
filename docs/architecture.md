@@ -12,11 +12,14 @@ Versioned reports, CI thresholds, Conftest policy, and optional Gemini/FAISS cod
 are implemented. Model and embedding tests use mocked responses; no live requests
 have been made. Local structured logging is available with `--log-json`. FastAPI,
 React, DynamoDB admission/cache, and a Mangum Lambda entry point are implemented
-and tested locally. Real distributed admission and cloud resources remain
-unverified/undeployed. See [API/dashboard](api-dashboard.md). The
-[roadmap](roadmap.md) and [AI implementation](ai-integration.md) describe the boundary.
+and tested locally. The public deployment serves deterministic reviews. Live
+distributed quota verification remains part of the hosted AI work.
+[API/dashboard](api-dashboard.md) · [Roadmap](roadmap.md) · [AI integration](ai-integration.md)
 
-## AWS release request path — Terraform prepared, not deployed
+## AWS release request path
+
+The browser, API, and deterministic report path is live. The enrichment branch
+shows the planned hosted AI path. [Live demo](https://d3cq5fi5so6hho.cloudfront.net/)
 
 ```mermaid
 flowchart TD
@@ -60,11 +63,10 @@ advisory text separately. Filtered provider responses populate the bounded cache
 
 The explanation endpoint accepts only server-owned synthetic scenario IDs. The
 dashboard's saved SSH advisory is offline content, not live model output. Public
-custom-plan workflows need reviewed authentication. API Gateway throttling and Lambda reserved
-concurrency are required; the per-process limiter is not a cloud billing cap. Browser users receive
-no AWS credentials or Gemini key. A local-only demo comes before public hosting.
-The deployment region is `ap-south-1`; the account access and release are not yet
-verified. Gemini model defaults are configurable and must be rechecked before live use.
+custom-plan workflows for real data need reviewed authentication. The demo uses
+API Gateway throttling and a per-process rate limit. Reserved Lambda concurrency
+can add a separate control where the AWS account quota allows it. The deployment
+region is `ap-south-1`. Recheck Gemini model defaults before live use.
 
 The analysis Lambda stays small. The optional AI/RAG worker has its own memory,
 timeout, dependency package, and concurrency limits; a FAISS packaging failure or
